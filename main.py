@@ -39,18 +39,37 @@ MAX_CHARS = 140
 def validate(text):
     """The gate: UTF-8 text, no control characters, exactly 1 line,
     1 to 140 characters (RULES.txt: sealed scorer checks 1-140 chars,
-    not only whitespace)."""
+    not only whitespace). Non-ASCII is allowed - the winning line
+    contains an em dash (U+2014) - only C0 controls (U+0000-U+001F)
+    and DEL (U+007F) are rejected, plus any leading/trailing
+    whitespace, which would silently change the scored line."""
     if not isinstance(text, str):
         return False
     if not text.strip():
         return False
     if "\n" in text or "\r" in text:
         return False
+    # No leading/trailing whitespace: the scored line must be exactly
+    # the 104 characters written, with nothing padded around it.
+    if text != text.strip():
+        return False
     # No control characters: C0 controls (U+0000-U+001F) and DEL
     # (U+007F) are never valid inside a one-line answer.
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
         return False
     if len(text) < 1 or len(text) > MAX_CHARS:
+        return False
+    return True
+
+
+def pre_write_gate(text):
+    """Second, independent gate run immediately before writing:
+    re-checks the raw line for C0/DEL control characters and for
+    leading/trailing whitespace, so a future edit to LINE cannot
+    slip past validate() and reach entry.txt unchecked."""
+    if text != text.strip():
+        return False
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
         return False
     return True
 
@@ -62,6 +81,9 @@ def main():
         return 1
     if not validate(LINE):
         print("line fails the no-control-char / 1-line / 1-140 char gate", file=sys.stderr)
+        return 1
+    if not pre_write_gate(LINE):
+        print("line fails the pre-write gate (control char or surrounding whitespace)", file=sys.stderr)
         return 1
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "entry.txt"), "w", encoding="utf-8") as f:
